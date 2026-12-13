@@ -7,7 +7,7 @@ import { findPossibleLeaks, StaticOptions } from './static/analyzer';
 import { buildSpec, ProcessSpec, valgrindSpec, ValgrindSettings } from './valgrind/command';
 import { distroFromUnc, wslToWindows } from './valgrind/paths';
 import { describe, mapErrors, MappedError } from './valgrind/report';
-import { readValgrindXml } from './valgrind/xml';
+import { readValgrindXmlDir } from './valgrind/xml';
 
 const LANGS = new Set(['c', 'cpp']);
 const SOURCE = 'Leaklert';
@@ -45,6 +45,9 @@ class StaticCheck implements vscode.Disposable {
       vscode.workspace.onDidChangeTextDocument(e => this.schedule(e.document)),
       vscode.workspace.onDidSaveTextDocument(d => this.analyze(d)),
       vscode.workspace.onDidCloseTextDocument(d => this.forget(d.uri)),
+      // VS Code keeps a document alive for a while after its tab closes, so
+      // onDidCloseTextDocument can come late. Follow the tabs as well.
+      vscode.window.tabGroups.onDidChangeTabs(e => this.onTabsChanged(e)),
       vscode.workspace.onDidChangeConfiguration(e => {
         if (e.affectsConfiguration('leaklert.static')) this.reanalyzeAll();
       }),
@@ -106,6 +109,23 @@ class StaticCheck implements vscode.Disposable {
       d.code = 'possible-leak';
       return d;
     }));
+  }
+
+  private onTabsChanged(e: vscode.TabChangeEvent): void {
+    const shown = new Set<string>();
+    for (const g of vscode.window.tabGroups.all) for (const t of g.tabs) {
+      const u = tabUri(t);
+      if (u) shown.add(u.toString());
+    }
+    for (const t of e.closed) {
+      const u = tabUri(t);
+      if (u && !shown.has(u.toString())) this.forget(u);
+    }
+    for (const t of e.opened) {
+      const u = tabUri(t)?.toString();
+      const doc = u && vscode.workspace.textDocuments.find(d => d.uri.toString() === u);
+      if (doc && !this.diagnostics.has(doc.uri)) this.analyze(doc);
+    }
   }
 
   private forget(uri: vscode.Uri): void {
@@ -203,12 +223,15 @@ class ValgrindRunner implements vscode.Disposable {
     const useWsl = mode === 'always' || (mode === 'auto' && process.platform === 'win32');
     const timeoutMs = Math.max(1, cfg.get<number>('timeoutSeconds', 300)) * 1000;
     const maxErrors = Math.max(1, cfg.get<number>('maxErrors', 1000));
-    const xmlFile = path.join(os.tmpdir(), `leaklert-${process.pid}-${Date.now()}.xml`);
+    const stdinText = cfg.get<string>('stdin', '');
+    let xmlDir: string | undefined;
 
     this.running = true;
     this.output.clear();
     this.output.show(true);
     try {
+      xmlDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'leaklert-'));
+      const reportDir = xmlDir;
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'Leaklert', cancellable: true },
         async (progress, token) => {
@@ -223,12 +246,12 @@ class ValgrindRunner implements vscode.Disposable {
             }
           }
           progress.report({ message: 'running Valgrind…' });
-          const code = await this.exec(valgrindSpec(settings, xmlFile, useWsl), token, timeoutMs);
+          const code = await this.exec(valgrindSpec(settings, reportDir, useWsl), token, timeoutMs, stdinText);
           if (token.isCancellationRequested) return;
 
           let report;
           try {
-            report = await readValgrindXml(xmlFile, maxErrors);
+            report = await readValgrindXmlDir(reportDir, maxErrors);
           } catch {
             const hint = useWsl
               ? 'Is WSL installed with valgrind (`sudo apt install valgrind`) inside it?'
@@ -236,13 +259,14 @@ class ValgrindRunner implements vscode.Disposable {
             vscode.window.showErrorMessage(`Leaklert: Valgrind produced no report (exit code ${code}). ${hint} See the Leaklert output.`);
             return;
           }
+          if (report.processes > 1) this.output.appendLine(`[leaklert] Collected reports from ${report.processes} processes.`);
           this.publish(report.errors, folder, useWsl, settings.wslDistro, cfg);
           if (report.truncated) this.output.appendLine(`[leaklert] Stopped after ${maxErrors} errors (leaklert.valgrind.maxErrors).`);
         },
       );
     } finally {
       this.running = false;
-      fsp.unlink(xmlFile).catch(() => undefined);
+      if (xmlDir) fsp.rm(xmlDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 
@@ -287,7 +311,7 @@ class ValgrindRunner implements vscode.Disposable {
   }
 
   /** Spawns a process, streams its output to the channel, resolves with the exit code. */
-  private exec(spec: ProcessSpec, token: vscode.CancellationToken, timeoutMs: number): Promise<number | null> {
+  private exec(spec: ProcessSpec, token: vscode.CancellationToken, timeoutMs: number, stdinText = ''): Promise<number | null> {
     this.output.appendLine(`> ${spec.command} ${spec.args.map(quote).join(' ')}`);
     return new Promise(resolve => {
       let child: ChildProcess;
@@ -303,6 +327,9 @@ class ValgrindRunner implements vscode.Disposable {
       };
       const timer = setTimeout(() => kill(`timed out after ${timeoutMs / 1000}s`), timeoutMs);
       const sub = token.onCancellationRequested(() => kill('cancelled'));
+      // Feed the configured input, then close stdin so programs that read it never wait forever.
+      child.stdin?.on('error', () => undefined);
+      child.stdin?.end(stdinText);
       child.stdout?.setEncoding('utf8').on('data', (s: string) => this.output.append(s));
       child.stderr?.setEncoding('utf8').on('data', (s: string) => this.output.append(s));
       child.on('error', e => this.output.appendLine(`[leaklert] ${e.message}`));
@@ -313,6 +340,13 @@ class ValgrindRunner implements vscode.Disposable {
       });
     });
   }
+}
+
+function tabUri(t: vscode.Tab): vscode.Uri | undefined {
+  const i = t.input;
+  if (i instanceof vscode.TabInputText) return i.uri;
+  if (i instanceof vscode.TabInputTextDiff) return i.modified;
+  return undefined;
 }
 
 function toDiagnostic(m: MappedError): vscode.Diagnostic {

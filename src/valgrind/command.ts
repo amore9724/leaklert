@@ -37,12 +37,18 @@ export function buildSpec(s: ValgrindSettings, useWsl: boolean): ProcessSpec | u
   return { command: s.buildCommand, args: [], cwd: s.cwd, shell: true };
 }
 
-export function valgrindSpec(s: ValgrindSettings, xmlHostPath: string, useWsl: boolean): ProcessSpec {
-  const xml = useWsl ? windowsToWsl(xmlHostPath) : xmlHostPath;
+/**
+ * `xmlHostDir` is an empty directory on the host. Each process Valgrind
+ * follows (with --trace-children=yes) writes its own `vg.<pid>.xml` there, so
+ * reports from forked/exec'd children never overwrite each other.
+ */
+export function valgrindSpec(s: ValgrindSettings, xmlHostDir: string, useWsl: boolean): ProcessSpec {
+  const dir = (useWsl ? windowsToWsl(xmlHostDir) : xmlHostDir).replace(/[\\/]+$/, '');
+  const sep = useWsl || !/\\/.test(dir) ? '/' : '\\';
   const vgArgs = [
     '--leak-check=full',
     '--xml=yes',
-    `--xml-file=${xml}`,
+    `--xml-file=${dir}${sep}vg.%p.xml`,
     ...s.extraArgs.filter(a => !/^--xml(-file|-fd|-socket)?=/.test(a) && !/^--leak-check=/.test(a)),
     programPath(s.program, useWsl),
     ...s.args,

@@ -5,7 +5,8 @@
  * whole: the file is read in 64 KiB chunks and only one `<error>` element is
  * held in memory at a time. Reading stops after `maxErrors` errors.
  */
-import { createReadStream } from 'fs';
+import { createReadStream, promises as fsp } from 'fs';
+import { join } from 'path';
 
 export interface VgFrame {
   fn?: string;
@@ -70,6 +71,24 @@ export async function readValgrindXml(file: string, maxErrors: number): Promise<
     stream.destroy();
   }
   return { errors, truncated };
+}
+
+/**
+ * Reads every `*.xml` report in `dir` (one per traced process), in order,
+ * sharing one `maxErrors` budget. Throws if the directory holds no report.
+ */
+export async function readValgrindXmlDir(dir: string, maxErrors: number):
+  Promise<{ errors: VgError[]; truncated: boolean; processes: number }> {
+  const files = (await fsp.readdir(dir)).filter(f => f.endsWith('.xml')).sort();
+  if (files.length === 0) throw new Error(`no Valgrind XML report in ${dir}`);
+  const errors: VgError[] = [];
+  let truncated = false;
+  for (const f of files) {
+    const r = await readValgrindXml(join(dir, f), maxErrors - errors.length);
+    errors.push(...r.errors);
+    if (r.truncated || errors.length >= maxErrors) { truncated = r.truncated || f !== files[files.length - 1]; break; }
+  }
+  return { errors, truncated, processes: files.length };
 }
 
 export function parseErrorBlock(xml: string): VgError {

@@ -17,6 +17,18 @@ Both appear as squiggles and in the Problems panel, in separate diagnostic colle
 2. Run **Leaklert: Run Valgrind**. The first time, it asks for the executable and saves it as `leaklert.valgrind.program`.
 3. Each report is attached to the **first stack frame inside your workspace**, which is the line in your code that called `malloc`/`strdup`/`new`, not the allocator inside libc. The rest of the call stack (and, for memory errors, where the block was allocated or freed) is shown as related information.
 
+### Programs that fork, exec or read input
+
+- **Child processes:** add `--trace-children=yes` to `leaklert.valgrind.extraArgs`. Each process writes its own report, and all of them are combined, so a shell that forks and execs workers gets every worker checked.
+- **Programs that read stdin:** put the input in `leaklert.valgrind.stdin`. Stdin is always closed afterwards, so an interactive program can't hang the run.
+
+```json
+"leaklert.valgrind.program": "./shell1",
+"leaklert.valgrind.buildCommand": "cc -g -O0 countnames.c -o countnames && cc -g -O0 shell1.c -o shell1",
+"leaklert.valgrind.extraArgs": ["--show-leak-kinds=definite,indirect,possible", "--trace-children=yes"],
+"leaklert.valgrind.stdin": "./countnames test/names.txt test/names_long.txt\n"
+```
+
 Run **Leaklert: Clear Valgrind Results** to remove the results. They are not moved when you edit the file, so re-run after changes.
 
 ### Windows (WSL)
@@ -37,6 +49,7 @@ Build the program inside WSL, for example with `"leaklert.valgrind.buildCommand"
 | `leaklert.valgrind.program` | | Executable to run. Supports `${workspaceFolder}`. |
 | `leaklert.valgrind.args` | `[]` | Program arguments. |
 | `leaklert.valgrind.cwd` | `${workspaceFolder}` | Working directory. |
+| `leaklert.valgrind.stdin` | | Text fed to the program's stdin, which is then closed. |
 | `leaklert.valgrind.buildCommand` | | Shell command run first (inside WSL when WSL is used). |
 | `leaklert.valgrind.useWsl` | `auto` | `auto` (WSL on Windows only), `always`, `never`. |
 | `leaklert.valgrind.wslDistro` | | WSL distribution; empty uses the default distribution. |
@@ -98,13 +111,15 @@ Valgrind covers all of these at runtime, but only for code paths that actually r
 ## Resource use
 
 - **Static check:** runs only on open C/C++ documents, after edits pause, and drops all state when a document closes. Tokens are stored as offsets in typed arrays, and nothing but the diagnostics outlives a run. A 1 MB source file takes about 0.3 s and about 7 MB of temporary heap.
-- **Valgrind:** runs in a separate process. Its output goes straight to the Leaklert output channel without being held in memory. The XML report is read in 64 KiB chunks, one `<error>` element at a time, and the temporary file is deleted afterwards.
+- **Valgrind:** runs in a separate process. Its output goes straight to the Leaklert output channel without being held in memory. The XML reports (one per process) are read in 64 KiB chunks, one `<error>` element at a time, and the temporary folder is deleted afterwards.
 
 ## Development
 
 ```sh
 npm install
 npm test        # compile + unit tests (analyzer, XML parser, path mapping, command lines)
+npm run test:integration   # loads the extension in an isolated VS Code, like F5, and checks squiggles,
+                           # live updates, the quick fix, and a real Valgrind run (set LEAKLERT_SKIP_VALGRIND=1 to skip it)
 ```
 
 Press F5 to open the Extension Development Host on `samples/`.

@@ -12,7 +12,13 @@
     "Linters",
     "Programming Languages"
   ],
-  "keywords": ["c", "c++", "valgrind", "memory leak", "malloc"],
+  "keywords": [
+    "c",
+    "c++",
+    "valgrind",
+    "memory leak",
+    "malloc"
+  ],
   "main": "./out/src/extension.js",
   "activationEvents": [
     "onLanguage:c",
@@ -20,9 +26,18 @@
   ],
   "contributes": {
     "commands": [
-      { "command": "leaklert.runValgrind", "title": "Leaklert: Run Valgrind" },
-      { "command": "leaklert.clearValgrind", "title": "Leaklert: Clear Valgrind Results" },
-      { "command": "leaklert.selectProgram", "title": "Leaklert: Select Program for Valgrind" }
+      {
+        "command": "leaklert.runValgrind",
+        "title": "Leaklert: Run Valgrind"
+      },
+      {
+        "command": "leaklert.clearValgrind",
+        "title": "Leaklert: Clear Valgrind Results"
+      },
+      {
+        "command": "leaklert.selectProgram",
+        "title": "Leaklert: Select Program for Valgrind"
+      }
     ],
     "configuration": {
       "title": "Leaklert",
@@ -45,29 +60,88 @@
         },
         "leaklert.static.allocators": {
           "type": "array",
-          "items": { "type": "string" },
-          "default": ["malloc", "calloc", "realloc", "reallocarray", "strdup", "strndup", "wcsdup", "aligned_alloc"],
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "malloc",
+            "calloc",
+            "realloc",
+            "reallocarray",
+            "strdup",
+            "strndup",
+            "wcsdup",
+            "aligned_alloc"
+          ],
           "description": "Functions whose return value is heap memory the caller must release. `new` is always checked in C++ files."
         },
         "leaklert.static.cleanupFunctions": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "description": "Your own cleanup functions or macros (e.g. my_free, SAFE_DELETE). Passing an allocation to one counts as a release, even if it is also listed in nonOwningFunctions."
         },
         "leaklert.static.cleanupAttributes": {
           "type": "array",
-          "items": { "type": "string" },
-          "default": ["g_autofree", "g_autoptr", "_cleanup_free_", "_cleanup_", "__cleanup__", "cleanup"],
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "g_autofree",
+            "g_autoptr",
+            "_cleanup_free_",
+            "_cleanup_",
+            "__cleanup__",
+            "cleanup"
+          ],
           "description": "Declaration attributes/macros that free a variable automatically when it leaves scope (GCC __attribute__((cleanup)), GLib g_autofree, systemd _cleanup_free_)."
         },
         "leaklert.static.nonOwningFunctions": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [
-            "strlen", "strnlen", "strcmp", "strncmp", "strcasecmp", "strcpy", "strncpy", "strcat", "strncat", "strchr", "strrchr", "strstr", "strtok",
-            "memcpy", "memmove", "memset", "memcmp", "printf", "fprintf", "sprintf", "snprintf", "puts", "fputs", "fwrite", "fread", "fgets",
-            "scanf", "sscanf", "fscanf", "atoi", "atol", "strtol", "strtoul", "strtod", "sizeof", "assert", "toupper", "tolower"
+            "strlen",
+            "strnlen",
+            "strcmp",
+            "strncmp",
+            "strcasecmp",
+            "strcpy",
+            "strncpy",
+            "strcat",
+            "strncat",
+            "strchr",
+            "strrchr",
+            "strstr",
+            "strtok",
+            "memcpy",
+            "memmove",
+            "memset",
+            "memcmp",
+            "printf",
+            "fprintf",
+            "sprintf",
+            "snprintf",
+            "puts",
+            "fputs",
+            "fwrite",
+            "fread",
+            "fgets",
+            "scanf",
+            "sscanf",
+            "fscanf",
+            "atoi",
+            "atol",
+            "strtol",
+            "strtoul",
+            "strtod",
+            "sizeof",
+            "assert",
+            "toupper",
+            "tolower"
           ],
           "description": "Functions that only borrow a pointer. Passing an allocation to one of these does NOT count as handing off ownership. Clear this list to treat every call as a handoff."
         },
@@ -78,7 +152,9 @@
         },
         "leaklert.valgrind.args": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "description": "Arguments passed to the program."
         },
@@ -86,6 +162,11 @@
           "type": "string",
           "default": "${workspaceFolder}",
           "description": "Working directory for the build command and the program."
+        },
+        "leaklert.valgrind.stdin": {
+          "type": "string",
+          "default": "",
+          "description": "Text sent to the program's standard input (use \\n for new lines). Stdin is closed afterwards, so programs that read input never wait forever."
         },
         "leaklert.valgrind.buildCommand": {
           "type": "string",
@@ -99,13 +180,21 @@
         },
         "leaklert.valgrind.extraArgs": {
           "type": "array",
-          "items": { "type": "string" },
-          "default": ["--show-leak-kinds=definite,indirect,possible"],
-          "description": "Extra Valgrind arguments. --leak-check=full and the XML options are always added."
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "--show-leak-kinds=definite,indirect,possible"
+          ],
+          "description": "Extra Valgrind arguments, e.g. --trace-children=yes for programs that fork/exec. --leak-check=full and the XML options are always added (one XML report per process)."
         },
         "leaklert.valgrind.useWsl": {
           "type": "string",
-          "enum": ["auto", "always", "never"],
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
           "default": "auto",
           "description": "Run Valgrind through WSL. 'auto' uses WSL on Windows only."
         },
@@ -140,11 +229,13 @@
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -watch -p .",
-    "test": "tsc -p . && node --test \"out/test/**/*.test.js\""
+    "test": "tsc -p . && node --test \"out/test/**/*.test.js\"",
+    "test:integration": "tsc -p . && node out/test/integration/runTest.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^3.1.0",
     "typescript": "^5.4.0"
   }
 }

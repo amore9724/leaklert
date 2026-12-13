@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { ErrorBlockSplitter, parseErrorBlock, readValgrindXml } from '../src/valgrind/xml';
+import { ErrorBlockSplitter, parseErrorBlock, readValgrindXml, readValgrindXmlDir } from '../src/valgrind/xml';
 import { windowsToWsl, wslToWindows, distroFromUnc, isInside } from '../src/valgrind/paths';
 import { mapErrors, describe } from '../src/valgrind/report';
 import { valgrindSpec, buildSpec, ValgrindSettings } from '../src/valgrind/command';
@@ -108,6 +108,35 @@ test('reads from a file with a maxErrors cap', async () => {
   }
 });
 
+test('reads one report per traced process from a directory', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'leaklert-test-'));
+  try {
+    writeFileSync(join(dir, 'vg.100.xml'), XML);
+    writeFileSync(join(dir, 'vg.101.xml'), XML);
+    writeFileSync(join(dir, 'notes.txt'), 'ignored');
+    const all = await readValgrindXmlDir(dir, 100);
+    assert.equal(all.processes, 2);
+    assert.equal(all.errors.length, 8);
+    assert.equal(all.truncated, false);
+    const capped = await readValgrindXmlDir(dir, 5);
+    assert.equal(capped.errors.length, 5);
+    assert.equal(capped.truncated, true);
+    const exact = await readValgrindXmlDir(dir, 8);
+    assert.equal(exact.truncated, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('empty report directory is an error', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'leaklert-test-'));
+  try {
+    await assert.rejects(readValgrindXmlDir(dir, 10));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('maps errors to the first workspace frame (WSL paths)', () => {
   const errors = new ErrorBlockSplitter().push(XML).map(parseErrorBlock);
   const { mapped, unmapped, skipped } = mapErrors(errors, {
@@ -147,17 +176,17 @@ test('builds WSL and native command lines', () => {
     program: 'C:\\proj\\build\\demo', args: ['--n', '3'], cwd: 'C:\\proj', buildCommand: 'make -j4',
     valgrindPath: 'valgrind', extraArgs: ['--xml-file=/evil', '--show-leak-kinds=all'], wslDistro: 'Ubuntu',
   };
-  const vg = valgrindSpec(s, 'C:\\Temp\\out.xml', true);
+  const vg = valgrindSpec(s, 'C:\\Temp\\leaklert-x\\', true);
   assert.equal(vg.command, 'wsl.exe');
   assert.deepEqual(vg.args, [
     '-d', 'Ubuntu', '--cd', 'C:\\proj', '--exec', 'valgrind', '--leak-check=full', '--xml=yes',
-    '--xml-file=/mnt/c/Temp/out.xml', '--show-leak-kinds=all', '/mnt/c/proj/build/demo', '--n', '3',
+    '--xml-file=/mnt/c/Temp/leaklert-x/vg.%p.xml', '--show-leak-kinds=all', '/mnt/c/proj/build/demo', '--n', '3',
   ]);
   assert.deepEqual(buildSpec(s, true)?.args, ['-d', 'Ubuntu', '--cd', 'C:\\proj', '--exec', 'sh', '-c', 'make -j4']);
 
-  const native = valgrindSpec({ ...s, program: './demo', wslDistro: '' }, '/tmp/o.xml', false);
+  const native = valgrindSpec({ ...s, program: './demo', wslDistro: '' }, '/tmp/lk', false);
   assert.equal(native.command, 'valgrind');
   assert.equal(native.cwd, 'C:\\proj');
-  assert.ok(native.args.includes('--xml-file=/tmp/o.xml') && native.args.includes('./demo'));
+  assert.ok(native.args.includes('--xml-file=/tmp/lk/vg.%p.xml') && native.args.includes('./demo'));
   assert.equal(buildSpec({ ...s, buildCommand: '  ' }, false), undefined);
 });

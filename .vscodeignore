@@ -6,3 +6,4 @@ out/test/**
 tsconfig.json
 .vscode/**
 node_modules/**
+.vscode-test/**
