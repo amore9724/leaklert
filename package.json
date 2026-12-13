@@ -1,0 +1,150 @@
+{
+  "name": "leaklert",
+  "displayName": "Leaklert",
+  "description": "Inline memory-leak warnings for C/C++: Valgrind results plus a lightweight static 'possible leak' check.",
+  "version": "0.1.0",
+  "publisher": "leaklert",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "keywords": ["c", "c++", "valgrind", "memory leak", "malloc"],
+  "main": "./out/src/extension.js",
+  "activationEvents": [
+    "onLanguage:c",
+    "onLanguage:cpp"
+  ],
+  "contributes": {
+    "commands": [
+      { "command": "leaklert.runValgrind", "title": "Leaklert: Run Valgrind" },
+      { "command": "leaklert.clearValgrind", "title": "Leaklert: Clear Valgrind Results" },
+      { "command": "leaklert.selectProgram", "title": "Leaklert: Select Program for Valgrind" }
+    ],
+    "configuration": {
+      "title": "Leaklert",
+      "properties": {
+        "leaklert.static.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the static 'possible leak' check on open C/C++ files as you type."
+        },
+        "leaklert.static.debounceMs": {
+          "type": "number",
+          "default": 400,
+          "minimum": 0,
+          "description": "Delay after the last edit before the static check re-runs."
+        },
+        "leaklert.static.maxFileSizeKB": {
+          "type": "number",
+          "default": 1024,
+          "description": "Files larger than this are skipped by the static check."
+        },
+        "leaklert.static.allocators": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["malloc", "calloc", "realloc", "reallocarray", "strdup", "strndup", "wcsdup", "aligned_alloc"],
+          "description": "Functions whose return value is heap memory the caller must release. `new` is always checked in C++ files."
+        },
+        "leaklert.static.cleanupFunctions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Your own cleanup functions or macros (e.g. my_free, SAFE_DELETE). Passing an allocation to one counts as a release, even if it is also listed in nonOwningFunctions."
+        },
+        "leaklert.static.cleanupAttributes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["g_autofree", "g_autoptr", "_cleanup_free_", "_cleanup_", "__cleanup__", "cleanup"],
+          "description": "Declaration attributes/macros that free a variable automatically when it leaves scope (GCC __attribute__((cleanup)), GLib g_autofree, systemd _cleanup_free_)."
+        },
+        "leaklert.static.nonOwningFunctions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [
+            "strlen", "strnlen", "strcmp", "strncmp", "strcasecmp", "strcpy", "strncpy", "strcat", "strncat", "strchr", "strrchr", "strstr", "strtok",
+            "memcpy", "memmove", "memset", "memcmp", "printf", "fprintf", "sprintf", "snprintf", "puts", "fputs", "fwrite", "fread", "fgets",
+            "scanf", "sscanf", "fscanf", "atoi", "atol", "strtol", "strtoul", "strtod", "sizeof", "assert", "toupper", "tolower"
+          ],
+          "description": "Functions that only borrow a pointer. Passing an allocation to one of these does NOT count as handing off ownership. Clear this list to treat every call as a handoff."
+        },
+        "leaklert.valgrind.program": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the executable to run under Valgrind (built with -g). Supports ${workspaceFolder}."
+        },
+        "leaklert.valgrind.args": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Arguments passed to the program."
+        },
+        "leaklert.valgrind.cwd": {
+          "type": "string",
+          "default": "${workspaceFolder}",
+          "description": "Working directory for the build command and the program."
+        },
+        "leaklert.valgrind.buildCommand": {
+          "type": "string",
+          "default": "",
+          "description": "Optional shell command run before Valgrind, e.g. `make` or `gcc -g -O0 main.c -o main`. Runs inside WSL when WSL is used."
+        },
+        "leaklert.valgrind.path": {
+          "type": "string",
+          "default": "valgrind",
+          "description": "Valgrind executable (inside WSL when WSL is used)."
+        },
+        "leaklert.valgrind.extraArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["--show-leak-kinds=definite,indirect,possible"],
+          "description": "Extra Valgrind arguments. --leak-check=full and the XML options are always added."
+        },
+        "leaklert.valgrind.useWsl": {
+          "type": "string",
+          "enum": ["auto", "always", "never"],
+          "default": "auto",
+          "description": "Run Valgrind through WSL. 'auto' uses WSL on Windows only."
+        },
+        "leaklert.valgrind.wslDistro": {
+          "type": "string",
+          "default": "",
+          "description": "WSL distribution to use (empty = default distribution)."
+        },
+        "leaklert.valgrind.showStillReachable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also report 'still reachable' blocks."
+        },
+        "leaklert.valgrind.showMemoryErrors": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also report invalid reads/writes, invalid or mismatched frees and uninitialised-value errors."
+        },
+        "leaklert.valgrind.timeoutSeconds": {
+          "type": "number",
+          "default": 300,
+          "description": "Kill the build or Valgrind run after this many seconds."
+        },
+        "leaklert.valgrind.maxErrors": {
+          "type": "number",
+          "default": 1000,
+          "description": "Stop reading the Valgrind report after this many errors (keeps memory bounded)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "test": "tsc -p . && node --test \"out/test/**/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}
