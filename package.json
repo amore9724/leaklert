@@ -148,6 +148,7 @@
         "leaklert.valgrind.program": {
           "type": "string",
           "default": "",
+          "scope": "resource",
           "description": "Path to the executable to run under Valgrind (built with -g). Supports ${workspaceFolder}."
         },
         "leaklert.valgrind.args": {
@@ -156,21 +157,25 @@
             "type": "string"
           },
           "default": [],
+          "scope": "resource",
           "description": "Arguments passed to the program."
         },
         "leaklert.valgrind.cwd": {
           "type": "string",
           "default": "${workspaceFolder}",
+          "scope": "resource",
           "description": "Working directory for the build command and the program."
         },
         "leaklert.valgrind.stdin": {
           "type": "string",
           "default": "",
+          "scope": "resource",
           "description": "Text sent to the program's standard input (use \\n for new lines). Stdin is closed afterwards, so programs that read input never wait forever."
         },
         "leaklert.valgrind.buildCommand": {
           "type": "string",
           "default": "",
+          "scope": "resource",
           "description": "Optional shell command run before Valgrind, e.g. `make` or `gcc -g -O0 main.c -o main`. Runs inside WSL when WSL is used."
         },
         "leaklert.valgrind.path": {
