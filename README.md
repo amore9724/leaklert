@@ -20,7 +20,8 @@ Both appear as squiggles and in the Problems panel, in separate diagnostic colle
 ### Programs that fork, exec or read input
 
 - **Child processes:** add `--trace-children=yes` to `leaklert.valgrind.extraArgs`. Each process writes its own report, and all of them are combined, so a shell that forks and execs workers gets every worker checked.
-- **Programs that read stdin:** put the input in `leaklert.valgrind.stdin`. Stdin is always closed afterwards, so an interactive program can't hang the run.
+- **Interactive programs:** by default the program runs in a **Leaklert: Valgrind** terminal, where you can type into it. The report is collected when it exits. No timeout applies here: cancel the progress notification or close the terminal to stop.
+- **Scripted input:** or put the input in `leaklert.valgrind.stdin`. The program then runs in the background, its stdin is closed after the text, and its output goes to the Leaklert output channel.
 
 ```json
 "leaklert.valgrind.program": "./shell1",
@@ -49,7 +50,8 @@ Build the program inside WSL, for example with `"leaklert.valgrind.buildCommand"
 | `leaklert.valgrind.program` | | Executable to run. Supports `${workspaceFolder}`. |
 | `leaklert.valgrind.args` | `[]` | Program arguments. |
 | `leaklert.valgrind.cwd` | `${workspaceFolder}` | Working directory. |
-| `leaklert.valgrind.stdin` | | Text fed to the program's stdin, which is then closed. |
+| `leaklert.valgrind.stdin` | | Text fed to the program's stdin, which is then closed (turns off interactive mode). |
+| `leaklert.valgrind.interactive` | `true` | Run in an integrated terminal you can type into. |
 | `leaklert.valgrind.buildCommand` | | Shell command run first (inside WSL when WSL is used). |
 | `leaklert.valgrind.useWsl` | `auto` | `auto` (WSL on Windows only), `always`, `never`. |
 | `leaklert.valgrind.wslDistro` | | WSL distribution; empty uses the default distribution. |

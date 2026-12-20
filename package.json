@@ -170,7 +170,13 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Text sent to the program's standard input (use \\n for new lines). Stdin is closed afterwards, so programs that read input never wait forever."
+          "description": "Text sent to the program's standard input (use \\n for new lines). Stdin is closed afterwards, so programs that read input never wait forever. Setting this turns off leaklert.valgrind.interactive."
+        },
+        "leaklert.valgrind.interactive": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Run the program in an integrated terminal so you can type into it. The report is collected when the program exits. Ignored when leaklert.valgrind.stdin is set. Turn off to run in the background with output in the Leaklert output channel."
         },
         "leaklert.valgrind.buildCommand": {
           "type": "string",

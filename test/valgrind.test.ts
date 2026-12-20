@@ -6,7 +6,7 @@ import { join } from 'path';
 import { ErrorBlockSplitter, parseErrorBlock, readValgrindXml, readValgrindXmlDir } from '../src/valgrind/xml';
 import { windowsToWsl, wslToWindows, distroFromUnc, isInside } from '../src/valgrind/paths';
 import { mapErrors, describe } from '../src/valgrind/report';
-import { valgrindSpec, buildSpec, ValgrindSettings } from '../src/valgrind/command';
+import { valgrindSpec, buildSpec, interactiveValgrindSpec, ValgrindSettings } from '../src/valgrind/command';
 
 // Representative output of `valgrind --leak-check=full --xml=yes` (protocol 4).
 const XML = `<?xml version="1.0"?>
@@ -189,4 +189,21 @@ test('builds WSL and native command lines', () => {
   assert.equal(native.cwd, 'C:\\proj');
   assert.ok(native.args.includes('--xml-file=/tmp/lk/vg.%p.xml') && native.args.includes('./demo'));
   assert.equal(buildSpec({ ...s, buildCommand: '  ' }, false), undefined);
+});
+
+test('wraps the Valgrind command for an interactive terminal', () => {
+  const s: ValgrindSettings = {
+    program: 'C:\\proj\\demo', args: ['a b'], cwd: 'C:\\proj', buildCommand: '',
+    valgrindPath: 'valgrind', extraArgs: [], wslDistro: 'Ubuntu',
+  };
+  const wsl = interactiveValgrindSpec(s, 'C:\\Temp\\lk', 'C:\\Temp\\lk\\exit-code', true);
+  assert.equal(wsl.command, 'wsl.exe');
+  assert.deepEqual(wsl.args, [
+    '-d', 'Ubuntu', '--cd', 'C:\\proj', '--exec', 'sh', '-c', '"$@"; echo $? > "$0"', '/mnt/c/Temp/lk/exit-code',
+    'valgrind', '--leak-check=full', '--xml=yes', '--xml-file=/mnt/c/Temp/lk/vg.%p.xml', '/mnt/c/proj/demo', 'a b',
+  ]);
+  const native = interactiveValgrindSpec({ ...s, program: './demo', cwd: '/p' }, '/tmp/lk', '/tmp/lk/exit-code', false);
+  assert.equal(native.command, 'sh');
+  assert.equal(native.cwd, '/p');
+  assert.deepEqual(native.args.slice(0, 4), ['-c', '"$@"; echo $? > "$0"', '/tmp/lk/exit-code', 'valgrind']);
 });

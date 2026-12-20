@@ -56,3 +56,22 @@ export function valgrindSpec(s: ValgrindSettings, xmlHostDir: string, useWsl: bo
   if (useWsl) return { command: 'wsl.exe', args: [...wslPrefix(s), s.valgrindPath, ...vgArgs], shell: false };
   return { command: s.valgrindPath, args: vgArgs, cwd: s.cwd, shell: false };
 }
+
+/**
+ * The same Valgrind run, wrapped so it can be started in an integrated
+ * terminal (a real TTY the user can type into). When Valgrind exits, its exit
+ * code is written to `markerHostPath`, which tells the extension the run is
+ * over even though the terminal itself stays open.
+ */
+export function interactiveValgrindSpec(s: ValgrindSettings, xmlHostDir: string, markerHostPath: string,
+  useWsl: boolean): ProcessSpec {
+  const vg = valgrindSpec(s, xmlHostDir, useWsl);
+  const marker = useWsl ? windowsToWsl(markerHostPath) : markerHostPath;
+  // $0 is the marker path and "$@" is the Valgrind command, so no argument needs shell quoting.
+  const wrap = ['-c', '"$@"; echo $? > "$0"', marker];
+  if (useWsl) {
+    const prefix = vg.args.slice(0, vg.args.indexOf('--exec') + 1);
+    return { command: 'wsl.exe', args: [...prefix, 'sh', ...wrap, ...vg.args.slice(prefix.length)], shell: false };
+  }
+  return { command: 'sh', args: [...wrap, vg.command, ...vg.args], cwd: s.cwd, shell: false };
+}

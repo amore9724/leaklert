@@ -4,7 +4,7 @@ import { promises as fsp } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { findPossibleLeaks, StaticOptions } from './static/analyzer';
-import { buildSpec, ProcessSpec, valgrindSpec, ValgrindSettings } from './valgrind/command';
+import { buildSpec, interactiveValgrindSpec, ProcessSpec, valgrindSpec, ValgrindSettings } from './valgrind/command';
 import { distroFromUnc, wslToWindows } from './valgrind/paths';
 import { describe, mapErrors, MappedError } from './valgrind/report';
 import { readValgrindXmlDir } from './valgrind/xml';
@@ -164,6 +164,7 @@ class IgnoreAction implements vscode.CodeActionProvider {
 class ValgrindRunner implements vscode.Disposable {
   private readonly diagnostics = vscode.languages.createDiagnosticCollection('leaklert-valgrind');
   private running = false;
+  private terminal: vscode.Terminal | undefined;
 
   constructor(private readonly output: vscode.OutputChannel) {}
 
@@ -172,6 +173,7 @@ class ValgrindRunner implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.terminal?.dispose();
     this.diagnostics.dispose();
   }
 
@@ -224,6 +226,7 @@ class ValgrindRunner implements vscode.Disposable {
     const timeoutMs = Math.max(1, cfg.get<number>('timeoutSeconds', 300)) * 1000;
     const maxErrors = Math.max(1, cfg.get<number>('maxErrors', 1000));
     const stdinText = cfg.get<string>('stdin', '');
+    const interactive = cfg.get<boolean>('interactive', true) && !stdinText;
     let xmlDir: string | undefined;
 
     this.running = true;
@@ -245,8 +248,17 @@ class ValgrindRunner implements vscode.Disposable {
               return;
             }
           }
-          progress.report({ message: 'running Valgrind…' });
-          const code = await this.exec(valgrindSpec(settings, reportDir, useWsl), token, timeoutMs, stdinText);
+          let code: number | null;
+          if (interactive) {
+            progress.report({ message: 'running Valgrind in the terminal; use your program there…' });
+            const marker = path.join(reportDir, 'exit-code');
+            const result = await this.runInTerminal(interactiveValgrindSpec(settings, reportDir, marker, useWsl), marker, token);
+            if (result === undefined || token.isCancellationRequested) return;
+            code = result;
+          } else {
+            progress.report({ message: 'running Valgrind…' });
+            code = await this.exec(valgrindSpec(settings, reportDir, useWsl), token, timeoutMs, stdinText);
+          }
           if (token.isCancellationRequested) return;
 
           let report;
@@ -308,6 +320,56 @@ class ValgrindRunner implements vscode.Disposable {
     } else {
       vscode.window.showInformationMessage(`Leaklert: ${summary}`);
     }
+  }
+
+  /**
+   * Runs a process in an integrated terminal so the user can interact with it.
+   * Resolves with its exit code once it writes `markerPath`, or with undefined
+   * if the run is cancelled or the terminal is closed before it finishes.
+   */
+  private runInTerminal(spec: ProcessSpec, markerPath: string, token: vscode.CancellationToken): Promise<number | null | undefined> {
+    this.output.appendLine(`> ${spec.command} ${spec.args.map(quote).join(' ')}`);
+    this.output.appendLine('[leaklert] Running in the "Leaklert: Valgrind" terminal. The report is collected when the program exits.');
+    this.terminal?.dispose();
+    const terminal = vscode.window.createTerminal({
+      name: 'Leaklert: Valgrind', shellPath: spec.command, shellArgs: spec.args, cwd: spec.cwd,
+    });
+    this.terminal = terminal;
+    terminal.show(false);
+    return new Promise(resolve => {
+      let done = false;
+      const finish = (value: number | null | undefined) => {
+        if (done) return;
+        done = true;
+        clearInterval(poll);
+        closed.dispose();
+        cancelled.dispose();
+        resolve(value);
+      };
+      const poll = setInterval(() => {
+        fsp.readFile(markerPath, 'utf8').then(text => {
+          const t = text.trim();
+          if (t) finish(/^\d+$/.test(t) ? Number(t) : null);
+        }, () => undefined);
+      }, 250);
+      const closed = vscode.window.onDidCloseTerminal(t => {
+        if (t !== terminal) return;
+        if (this.terminal === terminal) this.terminal = undefined;
+        // The marker may have landed between two polls.
+        fsp.readFile(markerPath, 'utf8').then(text => text.trim(), () => '').then(t => {
+          if (t) finish(/^\d+$/.test(t) ? Number(t) : null);
+          else {
+            this.output.appendLine('[leaklert] The terminal was closed before Valgrind finished; no report collected.');
+            finish(undefined);
+          }
+        });
+      });
+      const cancelled = token.onCancellationRequested(() => {
+        this.output.appendLine('[leaklert] cancelled; closing the terminal.');
+        terminal.dispose();
+        finish(undefined);
+      });
+    });
   }
 
   /** Spawns a process, streams its output to the channel, resolves with the exit code. */
